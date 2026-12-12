@@ -5,7 +5,7 @@
 
 struct lua_State;
 
-namespace Luwow::Theme {
+namespace Noctua::Theme {
 
 enum class ColorScheme { System, Light, Dark };
 enum class Corners { Default, Round, Small, Square };
@@ -25,4 +25,4 @@ struct Options {
 // The options table at index, erroring at a field that's wrong
 Options readOptions(lua_State* L, int index);
 
-} // namespace Luwow::Theme
+} // namespace Noctua::Theme

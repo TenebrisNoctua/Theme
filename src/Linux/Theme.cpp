@@ -6,7 +6,7 @@
 
 // GTK 3 draws the controls in the desktop's theme, light or dark for the whole application rather than each
 // window, so the ColorScheme last given is every window's. Only ColorScheme changes anything.
-namespace Luwow::Theme {
+namespace Noctua::Theme {
 
 namespace {
 
@@ -82,4 +82,4 @@ void configureTheme(const Options& options) {
     take(options);
 }
 
-} // namespace Luwow::Theme
+} // namespace Noctua::Theme

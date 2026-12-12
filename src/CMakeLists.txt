@@ -8,7 +8,7 @@ set(THEME_SOURCES
 
 if(WIN32)
     list(APPEND THEME_SOURCES Windows/Theme.cpp)
-    set(THEME_PLATFORM_LIBRARIES comctl32 uxtheme dwmapi)
+    set(THEME_PLATFORM_LIBRARIES user32 gdi32 advapi32 comctl32 uxtheme dwmapi)
 elseif(APPLE)
     list(APPEND THEME_SOURCES Mac/Theme.mm)
     find_library(COCOA_FRAMEWORK Cocoa REQUIRED)
@@ -20,20 +20,20 @@ elseif(UNIX)
     set(THEME_PLATFORM_LIBRARIES PkgConfig::THEME_GTK)
 endif()
 
-luwow_add_library(Luwow.Theme
+luwow_add_library(Noctua.Theme
     NAME theme
     MODES SERIAL
     SOURCES ${THEME_SOURCES}
 )
 
-target_include_directories(Luwow.Theme PRIVATE
+target_include_directories(Noctua.Theme PRIVATE
     ${THEME_ROOT}/src
     ${GUI_ROOT}/src
 )
 
-target_link_libraries(Luwow.Theme PUBLIC ${THEME_PLATFORM_LIBRARIES})
+target_link_libraries(Noctua.Theme PUBLIC ${THEME_PLATFORM_LIBRARIES})
 
 if(APPLE)
-    set_target_properties(Luwow.Theme PROPERTIES OBJCXX_STANDARD 20)
-    target_compile_options(Luwow.Theme PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+    set_target_properties(Noctua.Theme PROPERTIES OBJCXX_STANDARD 20)
+    target_compile_options(Noctua.Theme PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 endif()

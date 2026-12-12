@@ -12,7 +12,7 @@
 #include <functional>
 #include <string>
 
-namespace Luwow::Theme {
+namespace Noctua::Theme {
 
 namespace {
 
@@ -23,7 +23,7 @@ void* windowArg(lua_State* L, int index) {
     luaL_checkany(L, index);
     lua_pushvalue(L, index);
     Luwow::Engine::Message message;
-    message.topic = Gui::Topics::NativeHandle;
+    message.topic = Luwow::Gui::Topics::NativeHandle;
     message.state = L;
     bool handled = host->request(message);
     lua_pop(L, 1);
@@ -45,7 +45,7 @@ void runWork(void* work) {
 // Runs work on the gui library's main thread, where its windows are used, or right here without the gui library
 void onMainThread(lua_State* L, const std::function<void()>& work) {
     Luwow::Engine::Message message;
-    message.topic = Gui::Topics::RunOnMainThread;
+    message.topic = Luwow::Gui::Topics::RunOnMainThread;
     message.state = L;
     message.data = std::to_string(reinterpret_cast<uintptr_t>(&runWork)) + " " + std::to_string(reinterpret_cast<uintptr_t>(&work));
     if (!host->request(message)) work();
@@ -90,13 +90,13 @@ const char* Library::getModuleName() const {
 }
 
 const char* Library::getModuleAlias() const {
-    return "Luwow";
+    return "Noctua";
 }
 
 const LuauExport* Library::getExports() const {
     return exports;
 }
 
-} // namespace Luwow::Theme
+} // namespace Noctua::Theme
 
-LUWOW_REGISTER_MODULE(Luwow::Theme::Library)
+LUWOW_REGISTER_MODULE(Noctua::Theme::Library)

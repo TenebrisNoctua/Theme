@@ -3,7 +3,7 @@
 #include "ILuauModule.h"
 #include "ILuauHost.h"
 
-namespace Luwow::Theme {
+namespace Noctua::Theme {
     using ILuauModule = Luwow::Engine::ILuauModule;
     using ILuauHost = Luwow::Engine::ILuauHost;
     using RunMode = Luwow::Engine::RunMode;
@@ -20,4 +20,4 @@ namespace Luwow::Theme {
         const char* getModuleAlias() const override;
         const LuauExport* getExports() const override;
     };
-} // namespace Luwow::Theme
+} // namespace Noctua::Theme

@@ -6,7 +6,7 @@
 #include <cstring>
 #include <utility>
 
-namespace Luwow::Theme {
+namespace Noctua::Theme {
 
 namespace {
 
@@ -72,4 +72,4 @@ Options readOptions(lua_State* L, int index) {
     return options;
 }
 
-} // namespace Luwow::Theme
+} // namespace Noctua::Theme

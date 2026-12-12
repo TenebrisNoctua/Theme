@@ -3,7 +3,7 @@
 #include "Options.h"
 
 // What each platform's Theme file implements, run on the gui library's main thread
-namespace Luwow::Theme {
+namespace Noctua::Theme {
 
 // Readies the platform's theming as the library loads, at startup before any window is made
 void startPlatform();
@@ -15,4 +15,4 @@ void applyTheme(void* window, const Options& options);
 // The defaults take the fields options has, and the windows themed are themed again with them
 void configureTheme(const Options& options);
 
-} // namespace Luwow::Theme
+} // namespace Noctua::Theme

@@ -7,7 +7,7 @@
 
 // macOS draws its controls in the system's look, light or dark by each window's appearance. Only ColorScheme
 // changes anything.
-namespace Luwow::Theme {
+namespace Noctua::Theme {
 
 namespace {
 
@@ -67,4 +67,4 @@ void configureTheme(const Options& options) {
     }
 }
 
-} // namespace Luwow::Theme
+} // namespace Noctua::Theme

@@ -14,7 +14,7 @@
 // the manifest it embeds in the library, which startPlatform activates for the controls the gui library makes.
 #pragma comment(linker, "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
-namespace Luwow::Theme {
+namespace Noctua::Theme {
 
 namespace {
 
@@ -373,4 +373,4 @@ void configureTheme(const Options& options) {
     for (auto& [window, theme] : windows) themeWindow(window, theme);
 }
 
-} // namespace Luwow::Theme
+} // namespace Noctua::Theme
