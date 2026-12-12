@@ -46,7 +46,7 @@ Themes an open window and its controls, the ones added later too. Applying again
 On Windows, high contrast keeps its own colors whatever `ColorScheme` is.
 
 ```luau
-local theme = require("@Luwow/theme")
+local theme = require("@Noctua/theme")
 local gui = require("@Luwow/gui")
 
 theme.configure({ ColorScheme = "System" })
