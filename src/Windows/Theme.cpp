@@ -22,6 +22,22 @@ constexpr DWORD DarkTitleBarAttribute = 20;
 constexpr DWORD OldDarkTitleBarAttribute = 19;
 constexpr DWORD CornersAttribute = 33;
 
+// A cool workaround taken from Notepad++ on how they draw dark menubars.
+constexpr UINT WM_UAHDRAWMENU = 0x0091;
+constexpr UINT WM_UAHDRAWMENUITEM = 0x0092;
+
+struct UahMenu {
+    HMENU menu;
+    HDC dc;
+    DWORD flags;
+};
+
+struct UahDrawMenuItem {
+    DRAWITEMSTRUCT draw;
+    UahMenu menu;
+    int position;
+};
+
 // The colors a window and its controls are drawn in
 struct Palette {
     COLORREF background;
@@ -29,13 +45,16 @@ struct Palette {
     // A text field's and a dropdown list's
     COLORREF field;
     COLORREF disabledText;
+    // Borders and frames
+    COLORREF edge;
 };
 
-const Palette DarkPalette = { RGB(32, 32, 32), RGB(255, 255, 255), RGB(43, 43, 43), RGB(128, 128, 128) };
+const Palette DarkPalette = { RGB(32, 32, 32), RGB(255, 255, 255), RGB(43, 43, 43), RGB(128, 128, 128), RGB(85, 85, 85) };
 
 // The system's colors, which high contrast changes too
 Palette lightPalette() {
-    return { GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_GRAYTEXT) };
+    return { GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_GRAYTEXT),
+        GetSysColor(COLOR_BTNSHADOW) };
 }
 
 // A window themed, with what it's drawn with
@@ -47,14 +66,17 @@ struct ThemedWindow {
     HFONT font = nullptr;
     HBRUSH background = nullptr;
     HBRUSH field = nullptr;
+    HBRUSH edge = nullptr;
 
     void release() {
         if (font) DeleteObject(font);
         if (background) DeleteObject(background);
         if (field) DeleteObject(field);
+        if (edge) DeleteObject(edge);
         font = nullptr;
         background = nullptr;
         field = nullptr;
+        edge = nullptr;
     }
 };
 
@@ -63,7 +85,7 @@ std::unordered_map<HWND, ThemedWindow> windows;
 Options defaults;
 ULONG_PTR activationCookie = 0;
 
-enum class Kind { Button, Checkbox, TextBox, TextArea, Dropdown, Label, Other };
+enum class Kind { Button, Checkbox, TextBox, TextArea, Dropdown, Label, List, Tabs, Panel, Split, Container, Other };
 
 Kind kindOf(HWND control) {
     wchar_t name[32] = {};
@@ -77,7 +99,18 @@ Kind kindOf(HWND control) {
     if (_wcsicmp(name, WC_EDITW) == 0) return style & ES_MULTILINE ? Kind::TextArea : Kind::TextBox;
     if (_wcsicmp(name, WC_COMBOBOXW) == 0) return Kind::Dropdown;
     if (_wcsicmp(name, WC_STATICW) == 0) return Kind::Label;
+    if (_wcsicmp(name, WC_TREEVIEWW) == 0) return Kind::List;
+    if (_wcsicmp(name, WC_TABCONTROLW) == 0) return Kind::Tabs;
+    if (wcscmp(name, L"LuwowPanel") == 0) return Kind::Panel;
+    if (wcscmp(name, L"LuwowSplitView") == 0) return Kind::Split;
+    if (wcscmp(name, L"LuwowRibbon") == 0 || wcscmp(name, L"LuwowRibbonPage") == 0) return Kind::Container;
     return Kind::Other;
+}
+
+// The theme of the window the control is in, nullptr when it isn't themed
+ThemedWindow* themeOf(HWND control) {
+    auto found = windows.find(GetAncestor(control, GA_ROOT));
+    return found == windows.end() ? nullptr : &found->second;
 }
 
 DWORD windowsBuild() {
@@ -143,14 +176,16 @@ HFONT makeFont(HWND window, const Options& options) {
     return CreateFontIndirectW(&font);
 }
 
+LRESULT CALLBACK ControlProc(HWND control, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data);
+
 void themeControl(HWND control, const ThemedWindow& theme) {
-    SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(theme.font), TRUE);
+    if (!GetPropW(control, L"LuwowTextSize")) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(theme.font), TRUE);
+    Kind kind = kindOf(control);
     // The dark visual styles Explorer and the file dialog use, nullptr for the system's
     const wchar_t* style = nullptr;
-    switch (kindOf(control)) {
+    switch (kind) {
         case Kind::Button:
         case Kind::Checkbox:
-        case Kind::TextArea:
             style = theme.dark ? L"DarkMode_Explorer" : nullptr;
             break;
         case Kind::TextBox:
@@ -165,11 +200,36 @@ void themeControl(HWND control, const ThemedWindow& theme) {
             }
             break;
         }
+        case Kind::TextArea:
+        case Kind::List:
+            style = theme.dark ? L"DarkMode_Explorer" : nullptr;
+            SetWindowSubclass(control, ControlProc, 0, static_cast<DWORD_PTR>(kind));
+            break;
+        case Kind::Tabs:
+        {
+            SetWindowSubclass(control, ControlProc, 0, static_cast<DWORD_PTR>(kind));
+            HWND ribbon = GetParent(control);
+            RECT client = {};
+            GetClientRect(ribbon, &client);
+            SendMessageW(ribbon, WM_SIZE, SIZE_RESTORED, MAKELPARAM(client.right, client.bottom));
+            return;
+        }
+        case Kind::Panel:
+        case Kind::Split:
+        case Kind::Container:
+            SetWindowSubclass(control, ControlProc, 0, static_cast<DWORD_PTR>(kind));
+            return;
         case Kind::Label:
         case Kind::Other:
             return;
     }
     SetWindowTheme(control, style, nullptr);
+    if (kind == Kind::List) {
+        // -1 is the system's color
+        TreeView_SetBkColor(control, theme.dark ? theme.palette.field : (COLORREF)-1);
+        TreeView_SetTextColor(control, theme.dark ? theme.palette.text : (COLORREF)-1);
+        TreeView_SetLineColor(control, theme.dark ? theme.palette.edge : CLR_DEFAULT);
+    }
 }
 
 // Draws a check box in the dark, whose caption the visual styles would draw black
@@ -227,15 +287,205 @@ LRESULT drawCheckbox(NMCUSTOMDRAW* draw, const ThemedWindow& theme) {
     return CDRF_SKIPDEFAULT;
 }
 
+void drawPanel(HWND panel, HDC dc, const Palette& palette) {
+    RECT client = {};
+    GetClientRect(panel, &client);
+    if (client.right <= 0 || client.bottom <= 0) return;
+    BITMAPINFO info = {};
+    info.bmiHeader = { sizeof(BITMAPINFOHEADER), client.right, -client.bottom, 1, 32, BI_RGB };
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bitmap) return;
+    HDC drawn = CreateCompatibleDC(dc);
+    HGDIOBJ previous = SelectObject(drawn, bitmap);
+    PatBlt(drawn, 0, 0, client.right, client.bottom, WHITENESS);
+    DefSubclassProc(panel, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(drawn), PRF_CLIENT);
+    GdiFlush();
+
+    // Blue, green and red, as the pixels have them
+    const int from[3] = { GetBValue(palette.background), GetGValue(palette.background), GetRValue(palette.background) };
+    const int to[3] = { GetBValue(palette.text), GetGValue(palette.text), GetRValue(palette.text) };
+    auto* pixel = static_cast<BYTE*>(bits);
+    for (size_t i = 0, count = (size_t)client.right * client.bottom; i < count; ++i, pixel += 4) {
+        for (int c = 0; c < 3; ++c) pixel[c] = (BYTE)(from[c] + (255 - pixel[c]) * (to[c] - from[c]) / 255);
+    }
+    BitBlt(dc, 0, 0, client.right, client.bottom, drawn, 0, 0, SRCCOPY);
+    SelectObject(drawn, previous);
+    DeleteDC(drawn);
+    DeleteObject(bitmap);
+}
+
+void drawTabs(HWND tabs, HDC dc, const ThemedWindow& theme) {
+    RECT client = {};
+    GetClientRect(tabs, &client);
+    FillRect(dc, &client, theme.background);
+    int count = TabCtrl_GetItemCount(tabs);
+    int selected = TabCtrl_GetCurSel(tabs);
+    RECT strip = {};
+    for (int i = 0; i < count; ++i) {
+        RECT item = {};
+        TabCtrl_GetItemRect(tabs, i, &item);
+        UnionRect(&strip, &strip, &item);
+    }
+    RECT pages = { client.left, strip.bottom, client.right, client.bottom };
+    FrameRect(dc, &pages, theme.edge);
+
+    HFONT font = reinterpret_cast<HFONT>(SendMessageW(tabs, WM_GETFONT, 0, 0));
+    HGDIOBJ previous = font ? SelectObject(dc, font) : nullptr;
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, IsWindowEnabled(tabs) ? theme.palette.text : theme.palette.disabledText);
+    LRESULT cues = SendMessageW(tabs, WM_QUERYUISTATE, 0, 0);
+    for (int i = 0; i < count; ++i) {
+        RECT item = {};
+        TabCtrl_GetItemRect(tabs, i, &item);
+        if (i == selected) {
+            RECT frame = { item.left, item.top, item.right, item.bottom + 1 };
+            FrameRect(dc, &frame, theme.edge);
+            RECT opening = { item.left + 1, item.bottom, item.right - 1, item.bottom + 1 };
+            FillRect(dc, &opening, theme.background);
+        }
+        wchar_t title[128] = {};
+        TCITEMW tab = {};
+        tab.mask = TCIF_TEXT;
+        tab.pszText = title;
+        tab.cchTextMax = 128;
+        SendMessageW(tabs, TCM_GETITEMW, i, reinterpret_cast<LPARAM>(&tab));
+        DrawTextW(dc, title, -1, &item, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        if (i == selected && GetFocus() == tabs && !(cues & UISF_HIDEFOCUS)) {
+            RECT focus = item;
+            InflateRect(&focus, -3, -3);
+            DrawFocusRect(dc, &focus);
+        }
+    }
+    if (previous) SelectObject(dc, previous);
+}
+
+void drawBorder(HWND control, HDC dc, const ThemedWindow& theme) {
+    if (!(GetWindowLongW(control, GWL_EXSTYLE) & WS_EX_CLIENTEDGE)) return;
+    RECT bounds = {};
+    GetWindowRect(control, &bounds);
+    OffsetRect(&bounds, -bounds.left, -bounds.top);
+    FrameRect(dc, &bounds, theme.edge);
+    InflateRect(&bounds, -1, -1);
+    FrameRect(dc, &bounds, theme.field);
+}
+
+// The menu bar's background, in the dark
+void drawMenuBar(HWND window, const UahMenu& menu, const ThemedWindow& theme) {
+    MENUBARINFO bar = { sizeof(bar) };
+    if (!GetMenuBarInfo(window, OBJID_MENU, 0, &bar)) return;
+    RECT bounds = {};
+    GetWindowRect(window, &bounds);
+    OffsetRect(&bar.rcBar, -bounds.left, -bounds.top);
+    FillRect(menu.dc, &bar.rcBar, theme.background);
+}
+
+// A menu bar item's title, on the field while it's hot or open
+void drawMenuItem(const UahDrawMenuItem& item, const ThemedWindow& theme) {
+    wchar_t title[256] = {};
+    MENUITEMINFOW info = { sizeof(info) };
+    info.fMask = MIIM_STRING;
+    info.dwTypeData = title;
+    info.cch = 255;
+    GetMenuItemInfoW(item.menu.menu, item.position, TRUE, &info);
+
+    UINT state = item.draw.itemState;
+    bool lit = state & (ODS_HOTLIGHT | ODS_SELECTED);
+    bool disabled = state & (ODS_INACTIVE | ODS_DISABLED | ODS_GRAYED);
+    RECT bounds = item.draw.rcItem;
+    FillRect(item.menu.dc, &bounds, lit ? theme.field : theme.background);
+    SetBkMode(item.menu.dc, TRANSPARENT);
+    SetTextColor(item.menu.dc, disabled ? theme.palette.disabledText : theme.palette.text);
+    UINT format = DT_CENTER | DT_VCENTER | DT_SINGLELINE | ((state & ODS_NOACCEL) ? DT_HIDEPREFIX : 0);
+    DrawTextW(item.menu.dc, title, -1, &bounds, format);
+}
+
+void drawMenuLine(HWND window, HDC dc, const ThemedWindow& theme) {
+    if (!GetMenu(window)) return;
+    RECT client = {};
+    GetClientRect(window, &client);
+    MapWindowPoints(window, nullptr, reinterpret_cast<POINT*>(&client), 2);
+    RECT bounds = {};
+    GetWindowRect(window, &bounds);
+    OffsetRect(&client, -bounds.left, -bounds.top);
+    RECT line = { client.left, client.top - 1, client.right, client.top };
+    FillRect(dc, &line, theme.background);
+}
+
+LRESULT CALLBACK ControlProc(HWND control, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data) {
+    if (message == WM_NCDESTROY) {
+        RemoveWindowSubclass(control, ControlProc, id);
+        return DefSubclassProc(control, message, wParam, lParam);
+    }
+    const ThemedWindow* theme = themeOf(control);
+    if (!theme) return DefSubclassProc(control, message, wParam, lParam);
+    auto kind = static_cast<Kind>(data);
+    bool container = kind == Kind::Panel || kind == Kind::Split || kind == Kind::Container;
+    if (container && message == WM_PARENTNOTIFY && LOWORD(wParam) == WM_CREATE) {
+        themeControl(reinterpret_cast<HWND>(lParam), *theme);
+    }
+    if (!theme->dark) return DefSubclassProc(control, message, wParam, lParam);
+
+    switch (message) {
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORLISTBOX:
+        case WM_CTLCOLORBTN:
+            if (container) return SendMessageW(GetAncestor(control, GA_ROOT), message, wParam, lParam);
+            break;
+        // A panel and the tabs are painted whole
+        case WM_ERASEBKGND:
+        {
+            if (!container && kind != Kind::Tabs) break;
+            if (kind == Kind::Split || kind == Kind::Container) {
+                RECT client = {};
+                GetClientRect(control, &client);
+                FillRect(reinterpret_cast<HDC>(wParam), &client, kind == Kind::Split ? theme->field : theme->background);
+            }
+            return 1;
+        }
+        case WM_PAINT:
+        case WM_PRINTCLIENT:
+        {
+            if (kind != Kind::Panel && kind != Kind::Tabs) break;
+            PAINTSTRUCT paint = {};
+            HDC dc = message == WM_PAINT ? BeginPaint(control, &paint) : reinterpret_cast<HDC>(wParam);
+            if (kind == Kind::Panel) drawPanel(control, dc, theme->palette);
+            else drawTabs(control, dc, *theme);
+            if (message == WM_PAINT) EndPaint(control, &paint);
+            return 0;
+        }
+        case WM_NCPAINT:
+        case WM_PRINT:
+        {
+            if (kind != Kind::TextArea && kind != Kind::List) break;
+            LRESULT result = DefSubclassProc(control, message, wParam, lParam);
+            if (message == WM_NCPAINT) {
+                HDC dc = GetWindowDC(control);
+                drawBorder(control, dc, *theme);
+                ReleaseDC(control, dc);
+            } else if (lParam & PRF_NONCLIENT) {
+                drawBorder(control, reinterpret_cast<HDC>(wParam), *theme);
+            }
+            return result;
+        }
+    }
+    return DefSubclassProc(control, message, wParam, lParam);
+}
+
 // Themes the window and its controls with its options over the defaults
 void themeWindow(HWND window, ThemedWindow& theme) {
     Options options = defaults;
     options.merge(theme.options);
+    // Kept until its controls have the new one
+    HFONT previous = theme.font;
+    theme.font = nullptr;
     theme.release();
     theme.dark = useDark(options.colorScheme.value_or(ColorScheme::System));
     theme.palette = theme.dark ? DarkPalette : lightPalette();
     theme.background = CreateSolidBrush(theme.palette.background);
     theme.field = CreateSolidBrush(theme.palette.field);
+    theme.edge = CreateSolidBrush(theme.palette.edge);
     theme.font = makeFont(window, options);
 
     // The sunken edge around the client area is the classic look
@@ -254,9 +504,12 @@ void themeWindow(HWND window, ThemedWindow& theme) {
     DWORD corner = corners == Corners::Square ? 1 : corners == Corners::Round ? 2 : corners == Corners::Small ? 3 : 0;
     DwmSetWindowAttribute(window, CornersAttribute, &corner, sizeof(corner));
 
-    for (HWND control = GetWindow(window, GW_CHILD); control; control = GetWindow(control, GW_HWNDNEXT)) {
-        themeControl(control, theme);
-    }
+    // Its controls, and theirs
+    EnumChildWindows(window, [](HWND control, LPARAM themed) {
+        themeControl(control, *reinterpret_cast<const ThemedWindow*>(themed));
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&theme));
+    if (previous) DeleteObject(previous);
     updateMenus();
     RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
 }
@@ -276,7 +529,10 @@ LRESULT CALLBACK ThemedProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case WM_CTLCOLORSTATIC:
         {
             HDC dc = reinterpret_cast<HDC>(wParam);
-            SetTextColor(dc, IsWindowEnabled(reinterpret_cast<HWND>(lParam)) ? theme.palette.text : theme.palette.disabledText);
+            HWND control = reinterpret_cast<HWND>(lParam);
+            // The gui library keeps a disabled label enabled and marks it with this property
+            bool disabled = !IsWindowEnabled(control) || GetPropW(control, L"LuwowDisabledLabel");
+            SetTextColor(dc, disabled ? theme.palette.disabledText : theme.palette.text);
             SetBkColor(dc, theme.palette.background);
             return reinterpret_cast<LRESULT>(theme.background);
         }
@@ -307,6 +563,29 @@ LRESULT CALLBACK ThemedProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             }
             break;
         }
+        case WM_UAHDRAWMENU:
+            if (!theme.dark) break;
+            drawMenuBar(window, *reinterpret_cast<UahMenu*>(lParam), theme);
+            return TRUE;
+        case WM_UAHDRAWMENUITEM:
+            if (!theme.dark) break;
+            drawMenuItem(*reinterpret_cast<UahDrawMenuItem*>(lParam), theme);
+            return TRUE;
+        case WM_NCPAINT:
+        case WM_NCACTIVATE:
+        case WM_PRINT:
+        {
+            if (!theme.dark) break;
+            LRESULT result = DefSubclassProc(window, message, wParam, lParam);
+            if (message == WM_PRINT) {
+                if (lParam & PRF_NONCLIENT) drawMenuLine(window, reinterpret_cast<HDC>(wParam), theme);
+            } else {
+                HDC dc = GetWindowDC(window);
+                drawMenuLine(window, dc, theme);
+                ReleaseDC(window, dc);
+            }
+            return result;
+        }
         // The system's scheme, contrast or font changed
         case WM_SETTINGCHANGE:
         {
@@ -325,6 +604,19 @@ LRESULT CALLBACK ThemedProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             break;
     }
     return DefSubclassProc(window, message, wParam, lParam);
+}
+
+// Tells the library of a window watched closing, and of the system's changes once a themed window's theming follows
+LRESULT CALLBACK WatchProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data) {
+    (void)data;
+    if (message == WM_NCDESTROY) {
+        RemoveWindowSubclass(window, WatchProc, id);
+        windowClosed(window);
+        return DefSubclassProc(window, message, wParam, lParam);
+    }
+    LRESULT result = DefSubclassProc(window, message, wParam, lParam);
+    if (message == WM_SETTINGCHANGE || message == WM_SYSCOLORCHANGE) schemesChanged();
+    return result;
 }
 
 } // namespace
@@ -371,6 +663,18 @@ void applyTheme(void* native, const Options& options) {
 void configureTheme(const Options& options) {
     defaults.merge(options);
     for (auto& [window, theme] : windows) themeWindow(window, theme);
+}
+
+ColorScheme schemeOf(void* window) {
+    auto found = windows.find(static_cast<HWND>(window));
+    COLORREF background = found != windows.end() ? found->second.palette.background : GetSysColor(COLOR_WINDOW);
+    int brightness = GetRValue(background) * 299 + GetGValue(background) * 587 + GetBValue(background) * 114;
+    return brightness < 128 * 1000 ? ColorScheme::Dark : ColorScheme::Light;
+}
+
+bool watchWindow(void* native) {
+    HWND window = static_cast<HWND>(native);
+    return IsWindow(window) && SetWindowSubclass(window, WatchProc, 0, 0);
 }
 
 } // namespace Noctua::Theme

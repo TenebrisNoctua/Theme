@@ -13,7 +13,6 @@ It reaches the GUI library's windows through their native handles.
 - **Windows**: the controls get the system's visual styles (common controls version 6), the system's UI font,
   and no sunken classic edge. Windows can be dark, follow the system's setting, and take a font and Windows 11
   corners. The library has to be loaded before windows are made, since a control keeps the look it was made with.
-  The menu bar stays light in the dark.
 - **macOS**: `ColorScheme` sets each window's appearance, light or dark, and
   `"System"` follows the system's as it changes. The other options change nothing.
 - **Linux**: GTK 3 has one light or dark setting for the whole application, so
@@ -33,6 +32,15 @@ already themed again. The fields left out keep what they were.
 ### `theme.apply(window: Window, options: Options?)`
 
 Themes an open window and its controls, the ones added later too. Applying again changes the fields given.
+
+### `theme.getColorScheme(window: Window): ColorScheme`
+
+Gets the current system color scheme.
+
+### `theme.bindToColorSchemeChanged(window: Window): Signal<ColorScheme>`
+
+Returns a signal for a window that is fired when the current system color scheme changes or when another color scheme is applied through 
+`theme.apply`.
 
 ### `Options`
 
@@ -55,9 +63,9 @@ local window = gui.createComponent({
     Type = "Window", 
     Title = "Hello", 
     Children = {
-	Go = { 
+	    {
             Type = "Button", 
-            Caption = "Go" 
+            Text = "Go"
         }
     }
 })

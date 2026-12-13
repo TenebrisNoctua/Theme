@@ -15,4 +15,15 @@ void applyTheme(void* window, const Options& options);
 // The defaults take the fields options has, and the windows themed are themed again with them
 void configureTheme(const Options& options);
 
+// The scheme the window is drawn in now, Light or Dark
+ColorScheme schemeOf(void* window);
+
+// Watch the window for changes in theme, or if it's been closed
+bool watchWindow(void* window);
+
+// The schemes windows are drawn in may have changed
+void schemesChanged();
+// A window watched closed
+void windowClosed(void* window);
+
 } // namespace Noctua::Theme

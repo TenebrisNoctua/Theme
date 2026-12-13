@@ -16,6 +16,8 @@ ColorScheme scheme = ColorScheme::System;
 // GNOME's interface settings, whose color-scheme newer desktops set for dark mode. nullptr where there are none.
 GSettings* desktop = nullptr;
 
+bool updating = false;
+
 bool desktopPrefersDark() {
     if (!desktop) return false;
     gchar* value = g_settings_get_string(desktop, "color-scheme");
@@ -28,6 +30,7 @@ bool desktopPrefersDark() {
 void update() {
     GtkSettings* settings = gtk_settings_get_default();
     if (!settings) return;
+    updating = true;
 
     gtk_settings_reset_property(settings, "gtk-theme-name");
     if (scheme == ColorScheme::Light) {
@@ -44,6 +47,7 @@ void update() {
     bool dark = scheme == ColorScheme::Dark || (scheme == ColorScheme::System && desktopPrefersDark());
     if (dark || scheme == ColorScheme::Light) g_object_set(settings, "gtk-application-prefer-dark-theme", dark, nullptr);
     else gtk_settings_reset_property(settings, "gtk-application-prefer-dark-theme");
+    updating = false;
 }
 
 void desktopChanged(GSettings* settings, const gchar* key, gpointer data) {
@@ -51,6 +55,20 @@ void desktopChanged(GSettings* settings, const gchar* key, gpointer data) {
     (void)key;
     (void)data;
     if (scheme == ColorScheme::System) update();
+    schemesChanged();
+}
+
+// GTK's theme changed, by the desktop or by something other than update
+void settingsChanged(GObject* settings, GParamSpec* property, gpointer data) {
+    (void)settings;
+    (void)property;
+    (void)data;
+    if (!updating) schemesChanged();
+}
+
+void destroyed(GtkWidget* window, gpointer data) {
+    (void)data;
+    windowClosed(window);
 }
 
 // The scheme options has, the latest one given being every window's
@@ -80,6 +98,26 @@ void applyTheme(void* window, const Options& options) {
 
 void configureTheme(const Options& options) {
     take(options);
+}
+
+ColorScheme schemeOf(void* window) {
+    GdkRGBA background = { 1, 1, 1, 1 };
+    gtk_style_context_lookup_color(gtk_widget_get_style_context(GTK_WIDGET(window)), "theme_bg_color", &background);
+    double brightness = 0.299 * background.red + 0.587 * background.green + 0.114 * background.blue;
+    return brightness < 0.5 ? ColorScheme::Dark : ColorScheme::Light;
+}
+
+bool watchWindow(void* window) {
+    static bool following = [] {
+        GtkSettings* settings = gtk_settings_get_default();
+        if (!settings) return false;
+        g_signal_connect(settings, "notify::gtk-theme-name", G_CALLBACK(settingsChanged), nullptr);
+        g_signal_connect(settings, "notify::gtk-application-prefer-dark-theme", G_CALLBACK(settingsChanged), nullptr);
+        return true;
+    }();
+    (void)following;
+    g_signal_connect(window, "destroy", G_CALLBACK(destroyed), nullptr);
+    return true;
 }
 
 } // namespace Noctua::Theme

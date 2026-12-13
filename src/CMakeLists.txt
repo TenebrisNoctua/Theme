@@ -32,6 +32,7 @@ target_include_directories(Noctua.Theme PRIVATE
 )
 
 target_link_libraries(Noctua.Theme PUBLIC ${THEME_PLATFORM_LIBRARIES})
+target_link_libraries(Noctua.Theme PRIVATE Luwow.SignalCore)
 
 if(APPLE)
     set_target_properties(Noctua.Theme PROPERTIES OBJCXX_STANDARD 20)
